@@ -2,7 +2,8 @@
 name: coupang-automatch
 on:
   schedule:
-    - cron: '17 * * * *'      # 매시 17분 (UTC 기준, GitHub 사정으로 몇 분~수십 분 늦을 수 있음)
+    - cron: '17 * * * *'           # 매시 17분 검색 (UTC 기준, GitHub 사정으로 몇 분~수십 분 늦을 수 있음)
+    - cron: '30 3,9,15,21 * * *'   # 한국 시간 00:30·06:30·12:30·18:30 텔레그램 진행 상황 알림 (검색 안 함)
   workflow_dispatch:          # Actions 화면에서 'Run workflow' 로 바로 실행
 permissions:
   contents: write
@@ -25,6 +26,7 @@ jobs:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
           REPO: ${{ github.repository }}
+          SCHEDULE: ${{ github.event.schedule }}
         run: python automatch/automatch.py
       - name: 결과 저장
         run: |
