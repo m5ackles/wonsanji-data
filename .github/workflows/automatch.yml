@@ -1,0 +1,36 @@
+# 원산지공방 · 쿠팡 자동 매칭 — 1시간마다 실행 (공개 저장소라 무료)
+name: coupang-automatch
+on:
+  schedule:
+    - cron: '17 * * * *'      # 매시 17분 (UTC 기준, GitHub 사정으로 몇 분~수십 분 늦을 수 있음)
+  workflow_dispatch:          # Actions 화면에서 'Run workflow' 로 바로 실행
+permissions:
+  contents: write
+concurrency:
+  group: automatch
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 자동 매칭
+        env:
+          CP_AK: ${{ secrets.CP_AK }}
+          CP_SK: ${{ secrets.CP_SK }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+          REPO: ${{ github.repository }}
+        run: python automatch/automatch.py
+      - name: 결과 저장
+        run: |
+          git config user.name "automatch-bot"
+          git config user.email "automatch-bot@users.noreply.github.com"
+          git add automatch/state.json
+          git commit -m "자동 매칭 결과 $(date -u +%Y-%m-%dT%H:%MZ)" || exit 0
+          git pull --rebase --autostash || true
+          git push
