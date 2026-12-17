@@ -56,6 +56,9 @@ def load_state():
     s.setdefault('items', {})
     s.setdefault('calls', [])
     s.setdefault('runs', [])
+    # 예전 버전이 후보 없이 '쿠팡 없음'으로만 적은 것은 다시 검색 (원인 확인용 정보가 없어서)
+    for k in [k for k, v in s['items'].items() if v.get('s') == 'none' and 'n' not in v]:
+        del s['items'][k]
     return s
 
 
@@ -166,6 +169,7 @@ def main():
         telegram('[원산지공방 자동 매칭] ' + run['err'])
         return 0
     path = s.get('path')
+    found = []
     for t in targets:
         s['calls'].append(now())
         try:
@@ -176,16 +180,28 @@ def main():
             telegram('[원산지공방 자동 매칭] 멈춤: ' + run['err'])
             break
         level, best, cands = judge(t, items)
-        rec = {'s': level, 't': kst(), 'kw': t['kw']}
+        print('[%s] 검색어 "%s" → 결과 %d개, 판정 %s%s' % (
+            t['id'], t['kw'], len(items), level,
+            (' · 1위 %s점 %s' % (best[0]['score'], best[1]['name'][:40])) if best else ''))
+        rec = {'s': level, 't': kst(), 'kw': t['kw'], 'n': len(items)}
         if level == 'sure':
             sc, x = best
             rec.update({'url': x['url'], 'name': x['name'], 'pid': x['productId'], 'score': sc['score']})
-        elif level == 'maybe':
-            rec['cands'] = cands
-        s['items'][t['id']] = rec
+        else:
+            rec['cands'] = cands   # '쿠팡 없음'도 후보를 남겨서 데이터 관리에서 직접 고를 수 있게
+        found.append((t['id'], rec))
         run['searched'] += 1
         run[level] += 1
         time.sleep(2)
+    # 검색한 게 모두 빈 결과면 쿠팡이 서버(해외 IP)를 막았을 수 있음 → 저장하지 않고 다음에 다시
+    if len(found) >= 3 and all(r['n'] == 0 for _, r in found):
+        run['err'] = '쿠팡 검색 결과가 모두 비어 있어요 (GitHub 서버에서의 검색이 막혔을 수 있음). 이번 결과는 저장하지 않았어요.'
+        run['searched'] = run['sure'] = run['maybe'] = run['none'] = 0
+        found = []
+        print(run['err'])
+        telegram('[원산지공방 자동 매칭] ' + run['err'])
+    for k, rec in found:
+        s['items'][k] = rec
     done = sum(1 for v in s['items'].values())
     st = {k: sum(1 for v in s['items'].values() if v['s'] == k) for k in ('sure', 'maybe', 'none')}
     s['summary'] = {'updated': kst(), 'dataVersion': data_ver, 'total': total, 'directBefore': direct,
