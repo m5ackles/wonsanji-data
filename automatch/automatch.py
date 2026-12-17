@@ -149,7 +149,38 @@ def judge(t, items):
     return level, (sc, best), cands
 
 
+REPORT_CRON = '30 3,9,15,21 * * *'   # 한국 시간 12:30·18:30·00:30·06:30 (GitHub 시간은 UTC 라 9시간 빼서 적음)
+
+
+def report():
+    """하루 네 번 진행 상황 알림 (검색은 하지 않음)"""
+    s = load_state()
+    since = s.get('lastReport', '')
+    runs = [r for r in s['runs'] if r.get('t', '') > since]
+    add = {k: sum(r.get(k, 0) for r in runs) for k in ('searched', 'sure', 'maybe', 'none')}
+    errs = [r['err'] for r in runs if r.get('err')]
+    sm = s.get('summary') or {}
+    st = {k: sum(1 for v in s['items'].values() if v['s'] == k) for k in ('sure', 'maybe', 'none')}
+    text = ('[원산지공방 자동 매칭] %s 진행 상황\n'
+            '지난 알림 뒤: 실행 %d번 · 검색 %d개 (연결 %d · 사람 확인 %d · 쿠팡 없음 %d)\n'
+            '지금까지: 확인한 제품 %d개 (연결 %d · 사람 확인 %d · 쿠팡 없음 %d)\n'
+            '남은 제품 약 %s개'
+            % (kst(), len(runs), add['searched'], add['sure'], add['maybe'], add['none'],
+               len(s['items']), st['sure'], st['maybe'], st['none'], sm.get('remaining', '?')))
+    if not runs:
+        text += '\n※ 지난 알림 뒤로 실행된 기록이 없어요. Actions 화면을 확인해 보세요.'
+    if errs:
+        text += '\n문제 %d번 (마지막: %s)' % (len(errs), errs[-1][:150])
+    telegram(text)
+    print(text)
+    s['lastReport'] = kst()
+    save_state(s)
+    return 0
+
+
 def main():
+    if os.environ.get('SCHEDULE') == REPORT_CRON:
+        return report()
     ak, sk = os.environ.get('CP_AK', ''), os.environ.get('CP_SK', '')
     if not (ak and sk and REPO):
         print('CP_AK / CP_SK / REPO 가 필요해요 (저장소 Settings → Secrets)')
@@ -164,6 +195,8 @@ def main():
         s['runs'].append(run)
         save_state(s)
         print(run['err'])
+        if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch':
+            telegram('[원산지공방 자동 매칭] 연결 확인됨. ' + run['err'] + ' (1시간 안에 다시 돌아요)')
         return 0
     try:
         db, data_ver = download_db()
@@ -213,12 +246,11 @@ def main():
     s['summary'] = {'updated': kst(), 'dataVersion': data_ver, 'total': total, 'directBefore': direct,
                     'checked': done, 'remaining': max(0, left - run['searched']), **st}
     s['runs'].append(run)
-    # 하루 한 번(한국 시간 기준 날짜가 바뀐 첫 실행) 요약 알림
-    today = kst()[:10]
-    if s.get('lastDaily') != today:
-        s['lastDaily'] = today
-        telegram('[원산지공방 자동 매칭] %s 요약\n확인한 제품 %d개 (연결 %d · 사람 확인 %d · 쿠팡 없음 %d)\n남은 제품 약 %d개'
-                 % (today, done, st['sure'], st['maybe'], st['none'], s['summary']['remaining']))
+    # Actions 화면에서 직접 'Run workflow' 를 누른 경우엔 이번 실행 결과를 바로 알림 (텔레그램 연결 확인용)
+    if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch':
+        telegram('[원산지공방 자동 매칭] 직접 실행 결과\n검색 %d개 (연결 %d · 사람 확인 %d · 쿠팡 없음 %d)%s\n남은 제품 약 %d개'
+                 % (run['searched'], run['sure'], run['maybe'], run['none'],
+                    ('\n문제: ' + run['err']) if run['err'] else '', s['summary']['remaining']))
     save_state(s)
     print(json.dumps(run, ensure_ascii=False))
     return 0
