@@ -15,6 +15,7 @@
 필요한 저장소 Secrets: CP_AK, CP_SK  (선택: TG_TOKEN, TG_CHAT)
 """
 import json
+import re
 import os
 import sqlite3
 import sys
@@ -57,7 +58,7 @@ def load_state():
     s.setdefault('calls', [])
     s.setdefault('runs', [])
     # 예전 버전이 후보 없이 '쿠팡 없음'으로만 적은 것은 다시 검색 (원인 확인용 정보가 없어서)
-    for k in [k for k, v in s['items'].items() if v.get('s') == 'none' and 'n' not in v]:
+    for k in [k for k, v in s['items'].items() if v.get('s') == 'none' and ('n' not in v or BAD_KW.search(v.get('kw', '')))]:
         del s['items'][k]
     return s
 
@@ -117,9 +118,14 @@ def pick_targets(db, s, n):
     cand.sort(key=lambda r: (-int(clicks.get(r[0], 0)), 0 if r[6] else 1, pri.get(r[5], 99), r[0]), reverse=False)
     out = []
     for r in cand[:n]:
-        kw = kws.get(r[0]) or shop.auto_keyword(r[1], r[2], r[3], 'full')
+        kw = kws.get(r[0]) or ''
+        if not kw or BAD_KW.search(kw):   # 예전에 '알수없음'·전화번호가 붙어 만들어진 검색어는 새로
+            kw = shop.auto_keyword(r[1], r[2], r[3], 'full')
         out.append({'id': r[0], 'name': r[1], 'maker': r[2] or '', 'seller': r[3] or '', 'cap': r[4] or '', 'kw': kw})
     return out, len(cand), len(rows), len(direct)
+
+
+BAD_KW = re.compile(r'알수\s*없음|미상|해당없음|TEL|Tel|\d{2,4}-\d{3,4}-\d{4}')
 
 
 def judge(t, items):
